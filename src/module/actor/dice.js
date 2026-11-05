@@ -28,6 +28,28 @@ export class DiceArchmage {
     })
   }
 
+  /** 이니셔티브 대화상자. 굴리지 않고 선택값을 돌려준다(취소 시 null). 굴림은 Combat.rollInitiative. */
+  static async InitiativeDialog (actor, { title, rollMode }) {
+    const formatBonus = bonus => (bonus >= 0 ? `+${bonus}` : `${bonus}`)
+    const abilities = Object.entries(actor.system.abilities).map(([key, ability]) => ({
+      key,
+      label: game.i18n.localize(`ARCHMAGE.${key}.label`),
+      bonus: formatBonus(ability.mod)
+    }))
+    const { GrailRollDialog } = await import('./grail-roll-dialog.js')
+    return GrailRollDialog.asPromise({
+      actor,
+      abilities,
+      backgrounds: [],
+      defaultAbility: 'agi',
+      extraTags: ['init'],
+      abilitySelect: true,
+      initiative: true,
+      rollMode,
+      title
+    })
+  }
+
   static async _completeBackgroundRoll ({
     actor,
     selection,

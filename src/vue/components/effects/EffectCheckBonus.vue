@@ -65,6 +65,7 @@ const applyOptions = [
 	{ v: 'custom', l: '순수값' },
 	{ v: 'melee', l: '근접 명중' },
 	{ v: 'ranged', l: '사격 명중' },
+	{ v: 'init', l: '이니셔티브' },
 ];
 
 const withApply = (arr) => (Array.isArray(arr) ? foundry.utils.duplicate(arr) : []).map(x => ({ apply: 'all', ...x }));

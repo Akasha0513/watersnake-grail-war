@@ -717,7 +717,6 @@ export class ActorArchmageSheetV2 extends foundry.appv1.sheets.ActorSheet {
 
       // ⚠️ 여기서 this는 '시트'다. 액터 메서드는 반드시 this.actor 로 호출.
       const actor = this.actor;
-      const formula = actor.getInitiativeFormula();
 
       // 토큰 확보: 선택된 토큰 > 씬의 활성 토큰 > (토큰 액터면) 자신.
       let tokenDoc = null;
@@ -759,8 +758,8 @@ export class ActorArchmageSheetV2 extends foundry.appv1.sheets.ActorSheet {
         if (!reroll) return;
       }
 
-      // 직접 굴림.
-      await combat.rollInitiative([combatant.id], { formula });
+      // 대화상자에서 수정치·능력치 지정 후 굴림(CombatGrail.rollInitiative).
+      await combat.rollInitiative([combatant.id]);
     } catch (err) {
       console.error("성배전쟁 이니셔티브 오류:", err);
       // 재발 시 원인 식별용으로 사용된 formula를 함께 노출.

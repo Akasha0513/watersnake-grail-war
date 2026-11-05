@@ -768,17 +768,66 @@ export class ActorArchmage extends Actor {
     return data;
   }
 
-  getInitiativeFormula() {
+  /**
+   * 이니셔티브 공식.
+   * @param {string} ability    사용할 능력치(행운 재굴림 등). '' = 능력치 없음.
+   * @param {string} selection  유리/불리 단계(adv1~4, dis1~2) 또는 normal.
+   * @param {?Array} mods       추가 수정치. null이면 효과(AE) 목록.
+   */
+  getInitiativeFormula({ ability = 'agi', selection = 'normal', mods = null } = {}) {
+    // 유리/불리 n단계 = d20을 n개 추가로 굴려 높은/낮은 1개 채택 (dice.js와 같은 규칙)
+    const step = /^(adv|dis)(\d)$/.exec(selection ?? '');
+    let die = step ? `${Number(step[2]) + 1}d20${step[1] === 'adv' ? 'kh' : 'kl'}` : '1d20';
+    if (!step && this.getFlag("watersnake-grail-war", "initiativeAdv")) die = "2d20kh";
+    if (game.settings.get("watersnake-grail-war", "initiativeStaticNpc") && this.type == 'npc') die = "10";
+    return game.holygrailwar.ArchmageUtility.reduceModifiers(die, [
+      { value: String(this.getInitiativeBase(ability)) },
+      ...(mods ?? this._initiativeEffectMods(ability)),
+      { value: String(this.getInitiativeTiebreak()) }
+    ]);
+  }
+
+  /** 이니셔티브 고정 수정치: init.mod(민첩 + 증감 + 급)에서 민첩만 선택 능력치로 교체. */
+  getInitiativeBase(ability = 'agi') {
     // 비유한값(NaN/undefined)이 섞이면 Roll이 formula를 거부해 이니셔티브가 통째로 실패하므로 정규화.
-    let init = Number(this.system.attributes.init.mod);
-    if (!Number.isFinite(init)) init = 0;
-    // Init mod includes dex + misc bonuses + grade.
-    const parts = ["1d20", init];
-    if (this.getFlag("watersnake-grail-war", "initiativeAdv")) parts[0] = "2d20kh";
-    if (game.settings.get("watersnake-grail-war", "initiativeStaticNpc") &&  this.type == 'npc') parts[0] = "10";
-    if (CONFIG.Combat.initiative.tiebreaker) parts.push(init / 100);
-    else parts.push((this.type === 'npc' ? 0.01 : 0));
-    return parts.filter(p => p !== null).join(" + ");
+    const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+    const abilities = this.system.abilities;
+    return num(this.system.attributes.init.mod) - num(abilities?.agi?.nonKey?.mod) + (ability ? num(abilities?.[ability]?.nonKey?.mod) : 0);
+  }
+
+  /** 동점 처리 값. 능력치 선택과 무관하게 민첩 기준 init.mod로 계산. */
+  getInitiativeTiebreak() {
+    if (!CONFIG.Combat.initiative.tiebreaker) return this.type === 'npc' ? 0.01 : 0;
+    const init = Number(this.system.attributes.init.mod);
+    return Number.isFinite(init) ? init / 100 : 0;
+  }
+
+  /** 효과의 적용 조건이 이니셔티브에 해당하는가 ('모든 판정'·'이니셔티브'·사용 능력치). */
+  _initiativeScopeMatch(scope, ability) {
+    return !scope || scope === 'all' || scope === 'init' || scope === ability;
+  }
+
+  /** 이니셔티브에 적용되는 효과(AE) 판정 보정. */
+  _initiativeEffectMods(ability = 'agi') {
+    const attrs = this.system.attributes;
+    const mods = [];
+    const checkBonus = Number(attrs.checkBonus?.value) || 0;
+    if (checkBonus !== 0) mods.push({ label: '판정 보정', value: String(checkBonus) });
+    for (const cb of (attrs.checkBonusList ?? [])) {
+      if (this._initiativeScopeMatch(cb.apply, ability)) mods.push({ label: cb.label || '판정 보정', value: String(cb.value) });
+    }
+    return mods;
+  }
+
+  /** 이니셔티브에 적용되는 효과(AE) 대성공/대실패 범위 확장 합. listName = critModList | fumbleModList */
+  _initiativeExpand(listName, ability = 'agi') {
+    let sum = 0;
+    for (const m of (this.system.attributes[listName] ?? [])) {
+      if (!this._initiativeScopeMatch(m.apply, ability)) continue;
+      const v = this._resolveEffectFormula(m.value);
+      if (typeof v === 'number') sum += v;
+    }
+    return sum;
   }
 
   /**

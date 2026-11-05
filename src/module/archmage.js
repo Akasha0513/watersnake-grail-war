@@ -107,6 +107,72 @@ Hooks.once('init', async function() {
   }
   CONFIG.ChatMessage.documentClass = ChatMessageGrail;
 
+  // 이니셔티브: 개별 굴림은 판정 대화상자, 대성공이면 순서 99 취급.
+  // 순서 값을 굴림 합계와 다르게 쓰기 위해 코어 rollInitiative 루프를 재구현.
+  class CombatGrail extends CONFIG.Combat.documentClass {
+    rollAll(options = {}) { return super.rollAll({ ...options, grailBulk: true }); }
+    rollNPC(options = {}) { return super.rollNPC({ ...options, grailBulk: true }); }
+
+    async rollInitiative(ids, { formula = null, updateTurn = true, messageOptions = {}, grailBulk = false } = {}) {
+      ids = typeof ids === "string" ? [ids] : ids;
+      const chatRollMode = game.settings.get("core", "rollMode");
+      const useDialog = ids.length === 1 && !grailBulk && !formula;
+      const updates = [];
+      const messages = [];
+      for (const [i, id] of ids.entries()) {
+        const combatant = this.combatants.get(id);
+        if (!combatant?.isOwner) continue;
+        const actor = combatant.actor;
+        const rerolled = combatant.initiative !== null && combatant.initiative !== undefined;
+        const defaultMode = combatant.hidden ? CONST.DICE_ROLL_MODES.PRIVATE : chatRollMode;
+        const flavorTitle = rerolled ? '이니셔티브 재굴림' : '이니셔티브';
+
+        let choice = null;
+        if (useDialog && actor) {
+          choice = await DiceArchmage.InitiativeDialog(actor, { title: flavorTitle, rollMode: defaultMode });
+          if (!choice) return this;
+        }
+        const roll = combatant.getInitiativeRoll(formula ?? (choice ? actor.getInitiativeFormula(choice) : null));
+        await roll.evaluate();
+
+        // 대성공/대실패는 채택된 자연 d20 기준(주사위 없는 NPC 고정값 제외). formula 직접 지정은 코어와 동일하게 처리.
+        const judge = actor && !formula;
+        const ability = choice ? choice.ability : 'agi';
+        const nat = judge ? (roll.dice?.[0]?.total ?? null) : null;
+        const critExpand = choice ? choice.critExpand : (judge ? Math.max(0, actor._initiativeExpand('critModList', ability)) : 0);
+        const fumbleExpand = choice ? choice.fumbleExpand : (judge ? Math.max(0, actor._initiativeExpand('fumbleModList', ability)) : 0);
+        const isCrit = nat !== null && nat >= 20 - critExpand;
+        const isFumble = nat !== null && !isCrit && nat <= 1 + fumbleExpand;
+        updates.push({ _id: id, initiative: isCrit ? 99 + actor.getInitiativeTiebreak() : roll.total });
+
+        const rollMode = "rollMode" in messageOptions ? messageOptions.rollMode : (choice?.rollMode ?? defaultMode);
+        let flavor = game.i18n.format("COMBAT.RollsInitiative", { name: foundry.utils.escapeHTML(combatant.name) });
+        if (judge) {
+          const abilityLabel = ability ? ` (${game.i18n.localize(`ARCHMAGE.${ability}.label`)})` : '';
+          flavor = `${foundry.utils.escapeHTML(combatant.name)} ${flavorTitle}${abilityLabel}`;
+          if (isCrit) flavor += ' — 대성공! (순서 99)';
+          else if (isFumble) flavor += ' — 대실패';
+        }
+        const messageData = foundry.utils.mergeObject({
+          speaker: ChatMessage.implementation.getSpeaker({ actor, token: combatant.token, alias: combatant.name }),
+          flavor,
+          flags: { "core.initiativeRoll": true }
+        }, messageOptions);
+        const chatData = await roll.toMessage(messageData, { rollMode, create: false });
+        if (i > 0) chatData.sound = null;
+        messages.push(chatData);
+      }
+      if (!updates.length) return this;
+
+      const updateOptions = { turnEvents: false };
+      if (!updateTurn) updateOptions.combatTurn = this.turn;
+      await this.updateEmbeddedDocuments("Combatant", updates, updateOptions);
+      await ChatMessage.implementation.create(messages);
+      return this;
+    }
+  }
+  CONFIG.Combat.documentClass = CombatGrail;
+
   // Override CONFIG
   CONFIG.Item.sheetClass = ItemArchmageSheet;
 

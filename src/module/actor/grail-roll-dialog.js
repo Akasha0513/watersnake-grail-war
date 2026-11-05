@@ -20,13 +20,14 @@ export class GrailRollDialog extends HandlebarsApplicationMixin(ApplicationV2) {
     this.situational = '';
     this.critExpand = Number(ctx.critExpand) || 0;
     this.fumbleExpand = Number(ctx.fumbleExpand) || 0;
-    this.rollMode = game.settings.get('core', 'rollMode');
+    this.rollMode = ctx.rollMode ?? game.settings.get('core', 'rollMode');
     this.modifiers = Array.isArray(ctx.modifiers) ? foundry.utils.duplicate(ctx.modifiers) : [];
     // 영령의 급(@grade)을 토글 가능한 수정치로 추가. 기본 ON. 커스텀 판정(fixedBonus)은 제외.
     // 서번트는 항상 표시(급 0이어도), 마스터는 급>0일 때만.
     const isServant = ctx.actor?.type !== 'master';
     const gradeVal = Number(ctx.actor?.system?.attributes?.grade?.value) || 0;
-    if (!ctx.fixedBonus && (isServant || gradeVal > 0)) {
+    // 이니셔티브는 급이 고정 수정치에 항상 포함되므로 토글 없음(룰 확정).
+    if (!ctx.fixedBonus && !ctx.initiative && (isServant || gradeVal > 0)) {
       this.modifiers.unshift({ label: '영령의 급', value: '@grade', active: game.settings.get('watersnake-grail-war', 'gradeCheckDefault'), source: 'grade' });
     }
     // 판정 보정 → 영령의 급 아래로(push) 토글 추가.
@@ -137,6 +138,12 @@ export class GrailRollDialog extends HandlebarsApplicationMixin(ApplicationV2) {
   _previewModifiers() {
     const actor = this.ctx.actor;
     const mods = [];
+    if (this.ctx.initiative) {
+      mods.push({ label: '이니셔티브', value: String(actor.getInitiativeBase(this.selectedAbility)) });
+      for (const m of this.modifiers) if (m.active !== false && this._scopeMatch(m.scope)) mods.push({ label: m.label, value: m.value });
+      if (this.situational) mods.push({ label: '상황', value: String(this.situational) });
+      return mods;
+    }
     if (this.ctx.fixedBonus) mods.push({ label: '직접', value: String(this.ctx.fixedBonus) });
     const ab = actor.system.abilities?.[this.selectedAbility];
     if (ab) mods.push({ label: game.i18n.localize(`ARCHMAGE.${this.selectedAbility}.label`), value: `@${this.selectedAbility}.mod` });
@@ -241,6 +248,20 @@ export class GrailRollDialog extends HandlebarsApplicationMixin(ApplicationV2) {
     const fumbleExpandBonus = this._aeExpandSum(attrs.fumbleModList);
 
     this._resolved = true;
+    // 이니셔티브: 여기서 굴리지 않고 선택값만 돌려준다(Combat.rollInitiative가 굴림·순서 반영).
+    if (this.ctx.initiative) {
+      if (this.situational) extraMods.push({ label: '상황 보정', value: String(this.situational) });
+      this._resolve?.({
+        ability: this.selectedAbility,
+        selection,
+        mods: extraMods,
+        critExpand: Math.max(0, this.critExpand + critExpandBonus),
+        fumbleExpand: Math.max(0, this.fumbleExpand + fumbleExpandBonus),
+        rollMode: this.rollMode
+      });
+      this.close();
+      return;
+    }
     await DiceArchmage._completeBackgroundRoll({
       actor,
       selection,
