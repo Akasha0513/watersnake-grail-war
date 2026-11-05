@@ -16,7 +16,7 @@ import { DiceArchmage } from './actor/dice.js';
 import { preloadHandlebarsTemplates } from "./setup/templates.js";
 import { ActorHelpersV2 } from './actor/helpers/actor-helpers-v2.js';
 import { TokenArchmage } from './actor/token.js';
-import {combatRound, combatStart, combatTurn, preDeleteCombat, postCurrentRound} from "./hooks/combat.mjs";
+import {combatRound, combatStart, combatTurn, preDeleteCombat, postCurrentRound, postEscalationNotice} from "./hooks/combat.mjs";
 import { ArchmageActiveEffectSheetV2 } from './active-effects/effect-sheet-v2.js';
 
 Hooks.once('init', async function() {
@@ -305,7 +305,9 @@ async function addEscalationDie() {
   $('body').on('click', '.ed-control', async (event) => {
     let $self = $(event.currentTarget);
     let isIncrease = $self.hasClass('ed-plus');
+    const before = ArchmageUtility.getEscalation(game.combat);
     await ArchmageUtility.setEscalationOffset(game.combat, isIncrease);
+    if (ArchmageUtility.getEscalation(game.combat) !== before) await postEscalationNotice(game.combat);
     const htmlContent = await render();
     $('.archmage-hotbar').find('.archmage-escalation-display').replaceWith(htmlContent);
   });
