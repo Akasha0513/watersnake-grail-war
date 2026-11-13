@@ -127,7 +127,7 @@ export class ActorArchmage extends Actor {
 
     // Get the escalation die value.
     data.attributes.escalation = {
-      value: (game.combats != undefined && game.combat != null) ? ArchmageUtility.getEscalation(game.combat) : 0,
+      value: (game.combats != undefined && game.combat != null) ? ArchmageUtility.getEscalation(game.combat, ArchmageUtility.getFaction(this, game.combat)) : 0,
     };
 
   }
@@ -459,10 +459,10 @@ export class ActorArchmage extends Actor {
       data.attributes.init.mod = statInit + miscInit + gradeInit;
     }
 
-    // Get the escalation die value.
+    // Get the escalation die value. 진영(토큰 성향: 우호 A / 적대 B)별 값, 그 외는 공통 기본값.
     if (game.combats !== undefined && game.combat !== null) {
       data.attributes.escalation = {
-        value: ArchmageUtility.getEscalation(game.combat)
+        value: ArchmageUtility.getEscalation(game.combat, ArchmageUtility.getFaction(this, game.combat))
       };
     }
     else {

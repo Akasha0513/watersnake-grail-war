@@ -691,7 +691,7 @@ option[selected] {
   pointer-events: all;
   color: var(--color-text-secondary);
   position: relative;
-  width: 100px;
+  width: 120px;
 
   &.hide {
     display: none;
@@ -726,18 +726,29 @@ option[selected] {
 
   }
 
-  .ed-control {
-    position: absolute;
-    top: 2px;
-    width: 20px;
-    font-size: 10px;
+  // 진영별 −/+ (A 두 개 | B 두 개) — 숫자 아래 한 줄
+  .ed-controls {
+    flex: 0 0 auto;
+    justify-content: center;
+    gap: 2px;
+    margin: 1px 0 2px;
 
-    &.ed-minus {
-      left: 2px;
+    &.hide {
+      display: none;
     }
-    &.ed-plus {
-      right: 2px;
+
+    .ed-gap {
+      flex: 0 0 8px;
     }
+  }
+
+  .ed-control {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 18px;
+    line-height: 16px;
+    padding: 0;
+    font-size: 10px;
   }
 }
 

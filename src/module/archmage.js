@@ -348,7 +348,7 @@ Hooks.once('init', async function() {
 
 async function addEscalationDie() {
   const render = () => {
-    const escalation = ArchmageUtility.getEscalation();
+    const escalation = ArchmageUtility.getEscalationPair();
     const gameRound = ArchmageUtility.getGameRound();
     const hide = game.combats.contents.length < 1 ? ' hide' : '';
     const hideIfNotGM = !game.user.isGM ? ' hide' : '';
@@ -371,9 +371,10 @@ async function addEscalationDie() {
   $('body').on('click', '.ed-control', async (event) => {
     let $self = $(event.currentTarget);
     let isIncrease = $self.hasClass('ed-plus');
-    const before = ArchmageUtility.getEscalation(game.combat);
-    await ArchmageUtility.setEscalationOffset(game.combat, isIncrease);
-    if (ArchmageUtility.getEscalation(game.combat) !== before) await postEscalationNotice(game.combat);
+    const faction = $self.data('faction') === 'B' ? 'B' : 'A';
+    const before = ArchmageUtility.getEscalation(game.combat, faction);
+    await ArchmageUtility.setEscalationOffset(game.combat, isIncrease, faction);
+    if (ArchmageUtility.getEscalation(game.combat, faction) !== before) await postEscalationNotice(game.combat);
     const htmlContent = await render();
     $('.archmage-hotbar').find('.archmage-escalation-display').replaceWith(htmlContent);
   });
@@ -1127,12 +1128,12 @@ Hooks.on('renderCombatTracker', async (_combatTracker, _html, {combat}) => {
     combat = game.combat;
   }
 
-  const escalation = ArchmageUtility.getEscalation(combat);
+  const escalation = ArchmageUtility.getEscalationPair(combat);
   const gameRound = ArchmageUtility.getGameRound(combat);
   const $escalationDiv = $('.archmage-escalation-display');
-  $escalationDiv.attr('data-value', escalation);
   $escalationDiv.toggleClass('hide', combat === null);
-  $escalationDiv.find('.ed-number h1').text(escalation);
+  $escalationDiv.find('.ed-a').text(escalation.A);
+  $escalationDiv.find('.ed-b').text(escalation.B);
   $escalationDiv.find('.ed-round').text(`${gameRound} 라운드`);
 
   // Update open sheets (debounced).

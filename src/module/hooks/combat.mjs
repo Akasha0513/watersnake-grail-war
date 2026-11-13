@@ -1,8 +1,8 @@
 export async function combatStart(updateData) {
     // 라운드 시작 알림을 먼저 출력 — combatStart는 combatTurnChange(모듈 턴 알림)보다 먼저 발생하므로
     // 여기서 메시지를 먼저 만들면 턴 알림보다 앞선다. 이 시점엔 combat.current.round가 아직 1로
-    // 갱신되기 전이라 라운드1/전투고조0을 명시적으로 전달한다.
-    await handleRoundNotice(updateData, { round: 1, escalation: 0, cycle: 1 });
+    // 갱신되기 전이라 라운드1과 Foundry 라운드 1 기준 진영별 고조를 명시적으로 전달한다.
+    await handleRoundNotice(updateData, { round: 1, escalation: game.holygrailwar?.ArchmageUtility?.getEscalationPair(updateData, 1), cycle: 1 });
 
     // Ensure the start-of-turn hook fires for the first combatant, combatTurn doesn't fire here
     const firstCombatant = updateData.turns[0];
@@ -63,7 +63,7 @@ async function handleRoundNotice(combat, override = null) {
     const messages = [];
     const flags = {};
     if (lastRound == null || round > lastRound) {
-        const escalation = override ? override.escalation : Util.getEscalation(combat);
+        const escalation = override ? override.escalation : Util.getEscalationPair(combat);
         messages.push(noticeData(await renderRoundBanner(round, escalation)));
         flags['flags.watersnake-grail-war.lastRoundNotice'] = round;
     }
@@ -77,7 +77,7 @@ async function handleRoundNotice(combat, override = null) {
     await combat.update(flags);
 }
 
-/** "라운드 N / 전투고조 N" 배너 메시지 생성. */
+/** "라운드 N / 전투고조 A | B" 배너 메시지 생성. escalation = { A, B } */
 export async function postRoundNotice(round, escalation) {
     await ChatMessage.create(noticeData(await renderRoundBanner(round, escalation)));
 }
@@ -88,7 +88,7 @@ export async function postEscalationNotice(combat) {
     const Util = game.holygrailwar?.ArchmageUtility;
     const round = (combat && Util) ? Util.getGameRound(combat) : 0;
     if (round < 1) return;
-    await postRoundNotice(round, Util.getEscalation(combat));
+    await postRoundNotice(round, Util.getEscalationPair(combat));
 }
 
 /**
@@ -99,7 +99,7 @@ export async function postCurrentRound() {
     const Util = game.holygrailwar?.ArchmageUtility;
     const round = (combat && Util) ? Util.getGameRound(combat) : 0;
     if (round < 1) return ui.notifications.warn("진행 중인 전투가 없습니다.");
-    await postRoundNotice(round, Util.getEscalation(combat));
+    await postRoundNotice(round, Util.getEscalationPair(combat));
 }
 
 export async function combatTurn(combat, context, options) {
@@ -118,12 +118,11 @@ export async function combatTurn(combat, context, options) {
 export async function combatRound(combat, context, options) {
     await combatTurn(combat, context, options);
     // context.round = 새 Foundry 라운드. (combat.current.round는 이 훅 시점에 아직 이전 값이라 사용 금지 —
-    //  그대로 쓰면 자작룰 라운드가 한 사이클씩 밀림.) getGameRound/getEscalation과 동일 공식으로 계산.
+    //  그대로 쓰면 자작룰 라운드가 한 사이클씩 밀림.) 라운드를 직접 넘겨 진영별 고조를 계산.
     const fr = Number(context?.round) || 0;
     if (fr < 1) return;
-    const base = Math.floor((fr - 1) / 3);
-    const edOffset = combat.getFlag('watersnake-grail-war', 'edOffset') ?? 0;
-    await handleRoundNotice(combat, { round: base + 1, escalation: Math.max(0, base + edOffset), cycle: fr });
+    const Util = game.holygrailwar?.ArchmageUtility;
+    await handleRoundNotice(combat, { round: Math.floor((fr - 1) / 3) + 1, escalation: Util?.getEscalationPair(combat, fr), cycle: fr });
 }
 
 export async function preDeleteCombat(combat, context, options) {

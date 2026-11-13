@@ -403,42 +403,57 @@ export class ArchmageUtility {
    *
    * @return {int} The escalation die value.
    */
-  static getEscalation(combat = null) {
+  static getEscalation(combat = null, faction = null, round = null) {
     // Get the current combat if one wasn't provided.
     if (!combat) {
       combat = game.combat;
     }
+    if (!combat) return 0;
 
-    // Assume the escalation die is 0 by default.
-    let result = 0;
+    // 자작룰: 고조 주사위에 상한 없음. 하한만 0으로 유지.
+    // 1라운드(=3턴=Foundry 라운드 3) 경과마다 고조 1 상승 — 두 진영 공통.
+    // round 지정 시 그 값 사용(combatRound 훅 시점엔 combat.current가 아직 이전 값).
+    if (round == null) round = combat.current?.round ?? combat.round ?? 0;
+    const base = round < 1 ? 0 : Math.floor((round - 1) / 3);
 
-    // Get the escalation value.
-    if (combat !== null) {
-      // Get the current round.
-      let round = combat.current.round;
-      if (round == null) {
-        round = combat.round;
-      }
-      // 자작룰: 고조 주사위에 상한 없음. 하한만 0으로 유지.
-      // 1라운드(=3턴=Foundry 라운드 3) 경과마다 고조 1 상승.
-      if (round < 1) {
-        result = 0;
-      }
-      else {
-        result = Math.floor((round - 1) / 3);
-      }
+    // 진영(A=우호, B=적대)이면 그 진영의 수동 증감을 더함. 그 외(중립·비밀·미참여)는 공통 기본값.
+    if (faction !== 'A' && faction !== 'B') return base;
+    return Math.max(0, base + this.getEscalationOffsets(combat)[faction]);
+  }
 
-      // Get the manual offset for this combat..
-      let edOffset = combat.getFlag('watersnake-grail-war', 'edOffset') ?? 0;
-      if (edOffset) {
-        result = result + edOffset;
-        // 상한 없음. 음수만 방지.
-        if (result < 0) result = 0;
-      }
-    }
+  /**
+   * 진영별 수동 증감 { A, B }. 플래그 edOffsets가 없는 기존 전투는 예전 단일 edOffset을 두 진영 공통으로 읽는다.
+   */
+  static getEscalationOffsets(combat) {
+    const offsets = combat?.getFlag('watersnake-grail-war', 'edOffsets');
+    const legacy = Number(combat?.getFlag('watersnake-grail-war', 'edOffset')) || 0;
+    return {
+      A: Number(offsets?.A ?? legacy) || 0,
+      B: Number(offsets?.B ?? legacy) || 0,
+    };
+  }
 
-    // Otherwise, return 0.
-    return result;
+  /** 진영별 고조 { A, B }. */
+  static getEscalationPair(combat = null, round = null) {
+    if (!combat) combat = game.combat;
+    return {
+      A: this.getEscalation(combat, 'A', round),
+      B: this.getEscalation(combat, 'B', round),
+    };
+  }
+
+  /**
+   * 액터의 진영: 해당 전투에서 그 액터 전투원의 토큰 성향 — 우호 'A', 적대 'B', 그 외·미참여 null.
+   */
+  static getFaction(actor, combat = null) {
+    if (!combat) combat = game.combat;
+    if (!actor || !combat) return null;
+    const combatant = combat.combatants?.find(c => c.actor === actor);
+    const disposition = combatant?.token?.disposition;
+    const D = CONST.TOKEN_DISPOSITIONS;
+    if (disposition === D.FRIENDLY) return 'A';
+    if (disposition === D.HOSTILE) return 'B';
+    return null;
   }
 
   /**
@@ -465,39 +480,27 @@ export class ArchmageUtility {
    * @param {Boolean} isIncrease
    *   (Optional) If true, increase the esc. die, otherwise decrease it.
    */
-  static async setEscalationOffset(combat = null, isIncrease = true) {
+  static async setEscalationOffset(combat = null, isIncrease = true, faction = 'A') {
     // Get the current combat if one wasn't provided.
     if (!combat) {
       combat = game.combat;
     }
+    if (!combat || (faction !== 'A' && faction !== 'B')) return;
 
-    // Get the escalation value.
-    if (combat !== null) {
-      // Get the current round.
-      let round = combat.current.round;
-      if (round == null) {
-        round = combat.round;
-      }
+    // 공통 기본값(3라운드마다 고조 1).
+    const base = this.getEscalation(combat, null);
+    const offsets = this.getEscalationOffsets(combat);
 
-      // 하한만 유지 (음수 라운드 방지).
-      if (round < 0) round = 0;
-      // getEscalation과 동일 주기: 3라운드마다 고조 1.
-      const base = Math.max(0, Math.floor((round - 1) / 3));
-
-      // Retrieve the escalation die offset for this combat.
-      let edOffset = combat.getFlag('watersnake-grail-war', 'edOffset') ?? 0;
-
-      // 자작룰: 고조 상한 없음. 증가는 무제한, 감소는 합계 0까지만.
-      if (isIncrease) {
-        edOffset++;
-      }
-      else {
-        if (base + edOffset > 0) edOffset--;
-      }
-
-      // Update the escalation die offset flag.
-      await combat.setFlag('watersnake-grail-war', 'edOffset', edOffset);
+    // 자작룰: 고조 상한 없음. 증가는 무제한, 감소는 그 진영 합계 0까지만.
+    if (isIncrease) {
+      offsets[faction]++;
     }
+    else {
+      if (base + offsets[faction] > 0) offsets[faction]--;
+    }
+
+    // 진영별 증감 플래그 갱신(두 진영 모두 기록 — 이후엔 예전 edOffset을 읽지 않음).
+    await combat.setFlag('watersnake-grail-war', 'edOffsets', offsets);
   }
 
   static formatNewItemName(itemType) {
