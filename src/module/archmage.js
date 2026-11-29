@@ -620,8 +620,10 @@ Hooks.on('chatMessage', (chatLog, message) => {
 
 // 롤이 포함된 메시지(코어 /r 등)를 독립 블록으로 출력
 Hooks.on('preCreateChatMessage', (doc) => {
-  if (doc.rolls?.length && !doc.getFlag('mrkb-chat-enhancements', 'standalone')) {
-    doc.updateSource({ 'flags.mrkb-chat-enhancements.standalone': true });
+  // getFlag()는 비활성 모듈 스코프에서 예외를 던지므로 doc.flags를 직접 확인
+  const hasStandalone = !!(doc.flags?.['fvtt-grail-ui']?.standalone || doc.flags?.['mrkb-chat-enhancements']?.standalone);
+  if (doc.rolls?.length && !hasStandalone) {
+    doc.updateSource({ 'flags.fvtt-grail-ui.standalone': true });
   }
 });
 

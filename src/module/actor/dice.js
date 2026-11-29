@@ -148,7 +148,7 @@ export class DiceArchmage {
       roll: roll, // this is here for the content template, but deprecated
       rolls: [roll],
       speaker: game.holygrailwar.ArchmageUtility.getSpeaker(actor),
-      flags: { 'mrkb-chat-enhancements': { standalone: true } }
+      flags: { 'fvtt-grail-ui': { standalone: true }, 'mrkb-chat-enhancements': { standalone: true } }
     }
 
     chatData.content = await foundry.applications.handlebars.renderTemplate(

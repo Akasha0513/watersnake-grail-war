@@ -28,7 +28,8 @@ function noticeData(content) {
         content,
         flags: {
             'watersnake-grail-war': { roundNotice: true },
-            // fvtt-chat-enhancements: 앞뒤 어느 쪽과도 병합하지 않는 독립 블록으로 표시
+            // fvtt-grail-ui: 앞뒤 어느 쪽과도 병합하지 않는 독립 블록으로 표시
+            'fvtt-grail-ui': { standalone: true },
             'mrkb-chat-enhancements': { standalone: true }
         }
     };

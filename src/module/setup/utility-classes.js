@@ -372,7 +372,7 @@ export class ArchmageUtility {
       speaker: ArchmageUtility.getSpeaker(actor),
       content: content,
       rolls: [roll],
-      flags: { 'mrkb-chat-enhancements': { standalone: true }, 'watersnake-grail-war': ArchmageUtility.concealFlags(actor) }
+      flags: { 'fvtt-grail-ui': { standalone: true }, 'mrkb-chat-enhancements': { standalone: true }, 'watersnake-grail-war': ArchmageUtility.concealFlags(actor) }
     }, opts.rollMode ? { rollMode: opts.rollMode } : {});
   }
 

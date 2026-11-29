@@ -434,8 +434,9 @@ export class ActorArchmageSheetV2 extends foundry.appv1.sheets.ActorSheet {
     await game.holygrailwar.ArchmageUtility.createChatMessage({
       speaker: game.holygrailwar.ArchmageUtility.getSpeaker(this.actor),
       content: content,
-      // fvtt-chat-enhancements: 카드끼리/일반 채팅과 병합되지 않는 독립 블록
+      // fvtt-grail-ui: 카드끼리/일반 채팅과 병합되지 않는 독립 블록
       flags: {
+        'fvtt-grail-ui': { standalone: true },
         'mrkb-chat-enhancements': { standalone: true },
         'watersnake-grail-war': game.holygrailwar.ArchmageUtility.concealFlags(this.actor)
       }
@@ -461,7 +462,8 @@ export class ActorArchmageSheetV2 extends foundry.appv1.sheets.ActorSheet {
       content: content,
       flags: {
         'watersnake-grail-war': { featureCall: true, ...game.holygrailwar.ArchmageUtility.concealFlags(this.actor) },
-        // fvtt-chat-enhancements: 앞뒤 어느 쪽과도 병합하지 않는 독립 블록으로 표시
+        // fvtt-grail-ui: 앞뒤 어느 쪽과도 병합하지 않는 독립 블록으로 표시
+        'fvtt-grail-ui': { standalone: true },
         'mrkb-chat-enhancements': { standalone: true }
       }
     }, { rollMode: 'publicroll' });  // 채팅 굴림 모드와 무관하게 항상 공개
