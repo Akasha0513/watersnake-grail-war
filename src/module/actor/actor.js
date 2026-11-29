@@ -1,5 +1,8 @@
 import { ArchmageUtility } from '../setup/utility-classes.js';
 
+// ActiveEffect 변동 직전 파생 최대 자원 스냅샷(WeakMap: reset() 영향 무관, 메모리 누수 없음)
+const _pendingMaxSnapshots = new WeakMap();
+
 /**
  * Extend the base Actor class to implement additional logic specialized for the system.
  */
@@ -959,6 +962,15 @@ export class ActorArchmage extends Actor {
         spBroken: gd.spBroken,
         breakBonus: gd.breakBonus
       };
+    } else if (options.grailMaxSync) {
+      // ActiveEffect 최대 자원 증감 연동 경로: 현재 체력 감소 시 임시 체력 차감·이중 클램프를 건너뛴다.
+      if (changes.system.attributes?.hp?.value !== undefined) {
+        deltaActual = (Number(data.system.attributes.hp.value) || 0) - (Number(this.system.attributes.hp?.value) || 0);
+      }
+      if (changes.system.attributes?.sp?.value !== undefined) {
+        deltaSp = (Number(data.system.attributes.sp.value) || 0) - (Number(this.system.attributes.sp?.value) || 0);
+      }
+      options.fromPreUpdate = { temp: 0, hp: deltaActual, sp: deltaSp };
     } else {
       if (changes.system.attributes?.sp?.value !== undefined) {
         deltaSp = data.system.attributes.sp.value - (Number(this.system.attributes.sp?.value) || 0);
@@ -1097,5 +1109,119 @@ export class ActorArchmage extends Actor {
         {anchor: CONST.TEXT_ANCHOR_POINTS.CENTER}
       );
     }
+  }
+
+  /* -------------------------------------------- */
+  /*  ActiveEffect Max Resource → Current Sync    */
+  /* -------------------------------------------- */
+
+  /**
+   * 현재 파생된 최대 자원(HP/MP/SP) 스냅샷을 반환한다.
+   */
+  _snapshotMaxResources() {
+    const attrs = this.system?.attributes;
+    if (!attrs) return null;
+    const readMax = (res) => {
+      if (!res || res.max === undefined || res.max === null) return null;
+      const n = Number(res.max);
+      return Number.isFinite(n) ? n : null;
+    };
+    return {
+      hp: readMax(attrs.hp),
+      mp: readMax(attrs.mp),
+      sp: readMax(attrs.sp),
+    };
+  }
+
+  /**
+   * ActiveEffect 변경 전후 최대 자원 변화량(delta)만큼 현재 자원 업데이트 페이로드를 계산한다.
+   * - HP: `min(afterMax, current + delta)` (음수 허용 — 기존 최대 HP 수동 변경 규칙과 동일)
+   * - MP/SP: `clamp(current + delta, 0, afterMax)` (0 미만 방지)
+   */
+  static computeMaxResourceSync(beforeMax, afterMax, current) {
+    const updates = {};
+    if (!beforeMax || !afterMax || !current) return updates;
+    for (const key of ['hp', 'mp', 'sp']) {
+      const prev = beforeMax[key];
+      const nextMax = afterMax[key];
+      if (!Number.isFinite(prev) || !Number.isFinite(nextMax)) continue;
+      const delta = nextMax - prev;
+      if (delta === 0) continue;
+      const cur = Number(current[key]);
+      if (!Number.isFinite(cur)) continue;
+      let nextVal = Math.min(nextMax, cur + delta);
+      if (key !== 'hp') nextVal = Math.max(0, nextVal);
+      if (nextVal !== cur) {
+        updates[`system.attributes.${key}.value`] = nextVal;
+      }
+    }
+    return updates;
+  }
+
+  /** @internal ActiveEffect 변동 직전 최대 자원 스냅샷 기록 (개시 클라이언트 전용) */
+  _captureEffectMaxSnapshot(collection, userId) {
+    if (collection !== 'effects') return;
+    if (this.pack || !this.isOwner || userId !== game.user?.id) return;
+    const snap = this._snapshotMaxResources();
+    if (snap) _pendingMaxSnapshots.set(this, snap);
+  }
+
+  /** @internal ActiveEffect 변동 반영 후 최대 자원 변화량만큼 현재 자원 동기화 */
+  _syncResourcesAfterEffectChange(collection, userId) {
+    if (collection !== 'effects') return;
+    const beforeMax = _pendingMaxSnapshots.get(this);
+    _pendingMaxSnapshots.delete(this);
+    if (!beforeMax || this.pack || !this.isOwner || userId !== game.user?.id) return;
+
+    const afterMax = this._snapshotMaxResources();
+    const srcAttrs = this._source?.system?.attributes ?? this.system?.attributes ?? {};
+    const curAttrs = this.system?.attributes ?? {};
+    const current = {
+      hp: srcAttrs.hp?.value ?? curAttrs.hp?.value,
+      mp: srcAttrs.mp?.value ?? curAttrs.mp?.value,
+      sp: srcAttrs.sp?.value ?? curAttrs.sp?.value,
+    };
+    const updates = ActorArchmage.computeMaxResourceSync(beforeMax, afterMax, current);
+    if (Object.keys(updates).length > 0) {
+      this.update(updates, { grailMaxSync: true }).catch(err => {
+        console.error('watersnake-grail-war | Failed to sync current resources after ActiveEffect change', err);
+      });
+    }
+  }
+
+  /** @inheritDoc */
+  _preCreateDescendantDocuments(parent, collection, data, options, userId) {
+    super._preCreateDescendantDocuments(parent, collection, data, options, userId);
+    this._captureEffectMaxSnapshot(collection, userId);
+  }
+
+  /** @inheritDoc */
+  _onCreateDescendantDocuments(parent, collection, documents, data, options, userId) {
+    super._onCreateDescendantDocuments(parent, collection, documents, data, options, userId);
+    this._syncResourcesAfterEffectChange(collection, userId);
+  }
+
+  /** @inheritDoc */
+  _preUpdateDescendantDocuments(parent, collection, changes, options, userId) {
+    super._preUpdateDescendantDocuments(parent, collection, changes, options, userId);
+    this._captureEffectMaxSnapshot(collection, userId);
+  }
+
+  /** @inheritDoc */
+  _onUpdateDescendantDocuments(parent, collection, documents, changes, options, userId) {
+    super._onUpdateDescendantDocuments(parent, collection, documents, changes, options, userId);
+    this._syncResourcesAfterEffectChange(collection, userId);
+  }
+
+  /** @inheritDoc */
+  _preDeleteDescendantDocuments(parent, collection, ids, options, userId) {
+    super._preDeleteDescendantDocuments(parent, collection, ids, options, userId);
+    this._captureEffectMaxSnapshot(collection, userId);
+  }
+
+  /** @inheritDoc */
+  _onDeleteDescendantDocuments(parent, collection, documents, ids, options, userId) {
+    super._onDeleteDescendantDocuments(parent, collection, documents, ids, options, userId);
+    this._syncResourcesAfterEffectChange(collection, userId);
   }
 }
