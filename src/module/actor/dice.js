@@ -76,10 +76,9 @@ export class DiceArchmage {
     const ability = actor.system.abilities[abilityKey]
     if (ability) mods.push({ label: game.i18n.localize(`ARCHMAGE.${abilityKey}.label`), value: `@${abilityKey}.mod`, source: 'ability' })
     // 영령의 급(@grade)은 대화상자의 토글 수정치로 이동 → extraMods로 들어옴(아래).
-    // 고조(유효치≠0일 때 — 음수 보정·반전도 행 표시). 라벨에 전장 원값 병기, 실제 굴림 값은 @ed(굴림 시점 해석).
-    // 커스텀 판정(fixedBonus)은 미가산(필요 시 판정 직접 칸에 @ed 직접 입력).
-    const edEff = Number(actor.system.attributes?.escalation?.effective ?? 0)
-    if (!fixedBonus && edEff !== 0) mods.push({ label: `고조 (전장 ${Number(actor.system.attributes?.escalation?.value) || 0})`, value: '@ed', source: 'ed' })
+    // 임시 비활성화: 판정에서 전투고조 자동 가산 중단 (필요 시 @ed 수동 입력은 그대로 동작)
+    // const edEff = Number(actor.system.attributes?.escalation?.effective ?? 0)
+    // if (!fixedBonus && edEff !== 0) mods.push({ label: `고조 (전장 ${Number(actor.system.attributes?.escalation?.value) || 0})`, value: '@ed', source: 'ed' })
     // 배경(여러 개 합산, 배경마다 난수 가능)
     const bgLabels = []
     for (const bg of (backgrounds || [])) {
