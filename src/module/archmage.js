@@ -96,17 +96,6 @@ Hooks.once('init', async function() {
   // Assign ItemArchmage class to CONFIG
   CONFIG.Item.documentClass = ItemArchmage;
 
-  // 인자 없이 화자를 구할 때(/r·인라인 굴림·일반 채팅) 선택 토큰보다 사용자 주 캐릭터를 우선.
-  // actor/token을 명시한 호출(시트·카드)은 그대로 통과. 주 캐릭터가 없는 사용자는 코어 규칙.
-  class ChatMessageGrail extends CONFIG.ChatMessage.documentClass {
-    static getSpeaker(options = {}) {
-      const character = game.user?.character;
-      if (character && !options.actor && !options.token) return super.getSpeaker({ ...options, actor: character });
-      return super.getSpeaker(options);
-    }
-  }
-  CONFIG.ChatMessage.documentClass = ChatMessageGrail;
-
   // 이니셔티브: 개별 굴림은 판정 대화상자, 대성공이면 순서 99 취급.
   // 순서 값을 굴림 합계와 다르게 쓰기 위해 코어 rollInitiative 루프를 재구현.
   class CombatGrail extends CONFIG.Combat.documentClass {
@@ -634,14 +623,6 @@ Hooks.on('preCreateChatMessage', (doc) => {
   if (doc.rolls?.length && !doc.getFlag('mrkb-chat-enhancements', 'standalone')) {
     doc.updateSource({ 'flags.mrkb-chat-enhancements.standalone': true });
   }
-  // ||내용|| → 정보말소 구간(span.grail-redacted). 태그 밖 텍스트에서만 치환.
-  const content = doc.content ?? '';
-  if (content.includes('||')) {
-    const next = content.split(/(<[^>]*>)/).map(seg =>
-      seg.startsWith('<') ? seg : seg.replace(/\|\|([\s\S]+?)\|\|/g, '<span class="grail-redacted">$1</span>')
-    ).join('');
-    if (next !== content) doc.updateSource({ content: next });
-  }
 });
 
 // 정보 은폐(정보말소/영등롱) 연출: 텍스트 노드를 같은 길이의 무작위 글리프로 치환.
@@ -710,42 +691,24 @@ Hooks.on('renderChatMessageHTML', (chatMessage, rawhtml) => {
       });
     }
   }
-  // 비공개 굴림 모드 배지: 볼 수 있는 사람(GM·작성자 등)에게 공개 굴림과 구분되게 표시
+  // 비공개 굴림 모드 배지(코어 기본 표시): 볼 수 있는 사람(GM·작성자 등)에게 공개 굴림과 구분되게 표시.
+  // fvtt-grail-ui가 활성화된 경우 data-rollmode 속성을 읽어 색상·서식을 추가로 꾸민다.
   if (chatMessage.isRoll && (chatMessage.blind || chatMessage.whisper?.length)) {
     const whisper = chatMessage.whisper ?? [];
-    const [icon, label] = chatMessage.blind ? ['fa-eye-slash', '블라인드']
-      : (whisper.length === 1 && whisper[0] === chatMessage.author?.id) ? ['fa-user-lock', '나만 보기']
-      : whisper.every(id => game.users.get(id)?.isGM) ? ['fa-lock', 'GM 굴림']
-      : ['fa-lock', '비공개'];
-    const badge = document.createElement('span');
-    badge.className = 'grail-rollmode-badge';
-    badge.innerHTML = `<i class="fa-solid ${icon}"></i> ${label}`;
-    const meta = rawhtml.querySelector('.message-header .message-metadata');
-    if (meta) meta.before(badge);
-    else rawhtml.querySelector('.message-content')?.prepend(badge);
-  }
-  // 채팅 ||내용|| 구간: GM·화자 액터 소유자 외 뷰어에게는 스크램블. 화자 액터가 없으면 작성자 기준.
-  const redacted = rawhtml.querySelectorAll('.grail-redacted');
-  if (redacted.length) {
-    // 본문이 flex 컨테이너(예: 묘사 메시지)면 텍스트·span이 각각 flex 항목이 돼 경계 공백이 사라진다 → 한 덩어리로 묶음
-    const body = rawhtml.querySelector('.message-content');
-    if (body && !body.querySelector(':scope > .grail-redacted-run')) {
-      const run = document.createElement('span');
-      run.className = 'grail-redacted-run';
-      run.append(...body.childNodes);
-      body.append(run);
+    const [modeKey, icon, label] = chatMessage.blind ? ['blind', 'fa-eye-slash', '블라인드']
+      : (whisper.length === 1 && whisper[0] === chatMessage.author?.id) ? ['self', 'fa-user-lock', '나만 보기']
+      : whisper.every(id => game.users.get(id)?.isGM) ? ['gm', 'fa-lock', 'GM 굴림']
+      : ['private', 'fa-lock', '비공개'];
+    let badge = rawhtml.querySelector('.grail-rollmode-badge');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'grail-rollmode-badge';
+      badge.innerHTML = `<i class="fa-solid ${icon}"></i> ${label}`;
+      const meta = rawhtml.querySelector('.message-header .message-metadata');
+      if (meta) meta.before(badge);
+      else rawhtml.querySelector('.message-content')?.prepend(badge);
     }
-    const speakerActor = ChatMessage.getSpeakerActor(chatMessage.speaker);
-    const canSee = game.user.isGM || (speakerActor ? speakerActor.isOwner : chatMessage.isAuthor);
-    if (canSee) {
-      redacted.forEach(el => el.classList.add('grail-redacted-visible'));
-    } else {
-      const animate = game.settings.get('watersnake-grail-war', 'concealAnimation');
-      redacted.forEach(el => {
-        if (animate) el.classList.add('grail-concealed');
-        _scrambleText(el);
-      });
-    }
+    badge.dataset.rollmode = modeKey;
   }
   const resolveActor = (card) => {
     const tokenId = card.dataset.tokenId;
