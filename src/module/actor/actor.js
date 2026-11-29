@@ -946,66 +946,83 @@ export class ActorArchmage extends Actor {
     // Deltas, needed for scrolling text later
     let deltaActual = 0;
     let deltaTemp = 0;
+    let deltaSp = 0;
     let maxHp = data.system.attributes?.hp?.max || this.system.attributes.hp.max;
 
-    if (changes.system.attributes?.hp?.temp !== undefined) {
-      // Store for later display
-      deltaTemp = data.system.attributes.hp.temp - this.system.attributes.hp.temp;
-    }
+    // DamageApplicator의 SP → 임시 체력 → HP 정산 경로는 이미 계산이 끝난 값이라 이중 차감을 건너뛴다.
+    if (options.grailDamage) {
+      const gd = options.grailDamage;
+      options.fromPreUpdate = {
+        temp: gd.tempUsed ? -gd.tempUsed : 0,
+        hp: gd.hpDamage ? -gd.hpDamage : 0,
+        sp: gd.spBroken ? 0 : (gd.spUsed ? -gd.spUsed : 0),
+        spBroken: gd.spBroken,
+        breakBonus: gd.breakBonus
+      };
+    } else {
+      if (changes.system.attributes?.sp?.value !== undefined) {
+        deltaSp = data.system.attributes.sp.value - (Number(this.system.attributes.sp?.value) || 0);
+      }
 
-    if (changes.system.attributes?.hp?.max !== undefined) {
-      // Here we received an update of the max hp
-      // Check that the current value does not exceed it
-      let deltaMax = maxHp - this.system.attributes.hp.max;
-      let hp = data.system.attributes.hp.value || this.system.attributes.hp.value;
-      data.system.attributes.hp.value = Math.min(hp + deltaMax, maxHp);
-    }
+      if (changes.system.attributes?.hp?.temp !== undefined) {
+        // Store for later display
+        deltaTemp = data.system.attributes.hp.temp - this.system.attributes.hp.temp;
+      }
 
-    // If Extra hp have changed, reflect changes in actual hp
-    let deltaExtra = 0;
-    if (changes.system.attributes?.hp?.extra !== undefined) {
-      deltaExtra = changes.system.attributes.hp.extra - this.system.attributes.hp.extra;
-      if (deltaExtra > 0) {
-        if (data.system.attributes.hp.value !== undefined) {
-          data.system.attributes.hp.value += changes.system.attributes.hp.extra;
-        } else {
-          data.system.attributes.hp.value = this.system.attributes.hp.value + changes.system.attributes.hp.extra;
+      if (changes.system.attributes?.hp?.max !== undefined) {
+        // Here we received an update of the max hp
+        // Check that the current value does not exceed it
+        let deltaMax = maxHp - this.system.attributes.hp.max;
+        let hp = data.system.attributes.hp.value || this.system.attributes.hp.value;
+        data.system.attributes.hp.value = Math.min(hp + deltaMax, maxHp);
+      }
+
+      // If Extra hp have changed, reflect changes in actual hp
+      let deltaExtra = 0;
+      if (changes.system.attributes?.hp?.extra !== undefined) {
+        deltaExtra = changes.system.attributes.hp.extra - this.system.attributes.hp.extra;
+        if (deltaExtra > 0) {
+          if (data.system.attributes.hp.value !== undefined) {
+            data.system.attributes.hp.value += changes.system.attributes.hp.extra;
+          } else {
+            data.system.attributes.hp.value = this.system.attributes.hp.value + changes.system.attributes.hp.extra;
+          }
         }
+        maxHp += deltaExtra;
       }
-      maxHp += deltaExtra;
+
+      if (changes.system.attributes?.hp?.value !== undefined
+        && changes.system.attributes?.hp?.temp == undefined) {
+        // Here we received an update of the total hp but not the temp, check them
+        let hp = foundry.utils.duplicate(this.system.attributes.hp);
+        if (changes.system.attributes.hp.value === null
+          || isNaN(changes.system.attributes.hp.value)) {
+          //If the update is nonsensical ignore it
+          data.system.attributes.hp.value = hp.value;
+        }
+
+        deltaActual = data.system.attributes.hp.value - hp.value;
+        if (deltaActual < 0) {
+          // Damage, check for temp hps first
+          let temp = hp.temp || 0;
+          if (isNaN(temp)) temp = 0; // Fallback for erroneous data
+          deltaTemp = -1 * Math.min(temp, Math.abs(deltaActual));
+          data.system.attributes.hp.temp = Math.max(0, temp + deltaActual);
+          deltaActual = Math.min(deltaActual + temp, 0);
+        }
+
+        // healing from negative hp handled elsewhere to maintain direct sheet inputs
+
+        // Do not exceed max hps
+        deltaActual = Math.min(deltaActual, maxHp - hp.value);
+        data.system.attributes.hp.value = hp.value + deltaActual;
+
+      }
+
+      // Record deltas to show scrolling text in onUpdate
+      // Done there since it fires on all clients, letting everyone see the text
+      options.fromPreUpdate = { temp: deltaTemp, hp: deltaActual, sp: deltaSp };
     }
-
-    if (changes.system.attributes?.hp?.value !== undefined
-      && changes.system.attributes?.hp?.temp == undefined) {
-      // Here we received an update of the total hp but not the temp, check them
-      let hp = foundry.utils.duplicate(this.system.attributes.hp);
-      if (changes.system.attributes.hp.value === null
-        || isNaN(changes.system.attributes.hp.value)) {
-        //If the update is nonsensical ignore it
-        data.system.attributes.hp.value = hp.value;
-      }
-
-      deltaActual = data.system.attributes.hp.value - hp.value;
-      if (deltaActual < 0) {
-        // Damage, check for temp hps first
-        let temp = hp.temp || 0;
-        if (isNaN(temp)) temp = 0; // Fallback for erroneous data
-        deltaTemp = -1 * Math.min(temp, Math.abs(deltaActual));
-        data.system.attributes.hp.temp = Math.max(0, temp + deltaActual);
-        deltaActual = Math.min(deltaActual + temp, 0);
-      }
-
-      // healing from negative hp handled elsewhere to maintain direct sheet inputs
-
-      // Do not exceed max hps
-      deltaActual = Math.min(deltaActual, maxHp - hp.value);
-      data.system.attributes.hp.value = hp.value + deltaActual;
-
-    }
-
-    // Record deltas to show scrolling text in onUpdate
-    // Done there since it fires on all clients, letting everyone see the text
-    options.fromPreUpdate = { temp: deltaTemp, hp: deltaActual };
 
     if (this.type == 'npc'){
 
@@ -1041,6 +1058,29 @@ export class ActorArchmage extends Actor {
   async _onUpdate(data, options, userId) {
     await super._onUpdate(data, options, userId);
 
+    // Scrolling text for SP / SP break
+    if (options?.fromPreUpdate?.spBroken) {
+      const bonus = options.fromPreUpdate.breakBonus ?? 0;
+      const tokens = this.isToken ? [this.token?.object] : this.getActiveTokens(true);
+      const label = bonus > 0 ? `SP 파괴! (+${bonus})` : "SP 파괴!";
+      for (const token of tokens) {
+        canvas.interface.createScrollingText(token.center, label, {
+          anchor: CONST.TEXT_ANCHOR_POINTS.TOP,
+          direction: CONST.TEXT_ANCHOR_POINTS.TOP,
+          fontSize: 28,
+          fill: 0xf0c24b,
+          stroke: 0x000000,
+          strokeThickness: 4,
+          duration: 3000
+        });
+      }
+    } else if (options?.fromPreUpdate?.sp) {
+      this._showScrollingText(
+        options.fromPreUpdate.sp,
+        "SP",
+        { anchor: CONST.TEXT_ANCHOR_POINTS.TOP, fill: options.fromPreUpdate.sp < 0 ? 0xe6dfd3 : 0x66ccff }
+      );
+    }
     // Scrolling text for temp hps
     if (options?.fromPreUpdate?.temp) {
       this._showScrollingText(

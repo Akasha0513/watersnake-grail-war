@@ -750,6 +750,7 @@ function _bindGrailChatContextMenu() {
     targeted: game.i18n.localize('ARCHMAGE.UI.targeted'),
     selected: game.i18n.localize('ARCHMAGE.UI.selected'),
     applyDamage: game.i18n.localize("ARCHMAGE.contextApplyDamage"),
+    applyDamageIgnoreSp: game.i18n.localize("ARCHMAGE.contextApplyDamageIgnoreSp"),
     applyHealing: game.i18n.localize("ARCHMAGE.contextApplyHealing"),
     applyTempHealth: game.i18n.localize("ARCHMAGE.contextApplyTempHealth"),
     reroll: game.i18n.localize("ARCHMAGE.contextReroll")
@@ -822,6 +823,7 @@ function _bindGrailChatContextMenu() {
       }
     },
     { name: labels.applyDamage, id: 'damage', icon: '<i class="fas fa-tint"></i>', condition: isFull, callback: applyAs('asDamage') },
+    { name: labels.applyDamageIgnoreSp, id: 'damage-ignore-sp', icon: '<i class="fas fa-bolt"></i>', condition: isFull, callback: applyAs('asDamageIgnoreSp') },
     { name: labels.applyHealing, id: 'healing', icon: '<i class="fas fa-medkit"></i>', condition: isFull, callback: applyAs('asHealing') },
     { name: labels.applyTempHealth, id: 'temp-healing', icon: '<i class="fas fa-heart"></i>', condition: isFull, callback: applyAs('asTempHealth') },
     {
@@ -1010,12 +1012,13 @@ function _handleApplyDamageHealing(data) {
     const token = fromUuidSync(uuid);
     const actor = token?.actor ?? false;
     if (actor) {
-      const updates = {};
-      // Handle update operations.
+      // 피해는 SP → 임시 체력 → HP 공통 파이프라인 사용
       if (data.operation === 'damage') {
-        updates[data.attr] = foundry.utils.getProperty(actor, data.attr) - data.value;
+        DamageApplicator.applyDamageToActor(actor, data.value, { ignoreSp: !!data.ignoreSp });
+        return;
       }
-      else if (data.operation === 'healing') {
+      const updates = {};
+      if (data.operation === 'healing') {
         updates[data.attr] = Math.max(0, foundry.utils.getProperty(actor, data.attr)) + data.value;
       }
       else if (data.operation === 'tempHealing') {
@@ -1024,8 +1027,8 @@ function _handleApplyDamageHealing(data) {
         hp.temp = Math.max(hp.temp, data.value);
         updates[data.attr] = hp.temp;
       }
-      // Apply the update, if any.
-      if (updates?.[data.attr]) {
+      // Apply the update, if any (0 값도 falsy로 누락되지 않도록 키 존재 여부로 확인).
+      if (Object.keys(updates).length > 0) {
         actor.update(updates);
       }
     }

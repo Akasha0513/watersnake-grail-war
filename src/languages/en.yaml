@@ -10,10 +10,11 @@ ARCHMAGE:
   bonus: Bonus
   checkBackground: Background Check
   combat: Combat
-  contextReroll: Reroll
-  contextApplyDamage: Apply as Damage
-  contextApplyHealing: Apply as Healing
-  contextApplyTempHealth: Apply as Temp Health
+  contextReroll: 재굴림
+  contextApplyDamage: 피해 적용
+  contextApplyDamageIgnoreSp: 피해 적용 (SP 무시)
+  contextApplyHealing: 치유 적용
+  contextApplyTempHealth: 임시 HP 적용
   defenses: 방어
   description: Description
   details: Details
@@ -166,9 +167,9 @@ ARCHMAGE:
       toggle: Toggle Effect
     StatusDead: Dead
   UI:
-    applyChanges: Apply changes
-    targeted: Targeted
-    selected: Selected
+    applyChanges: 변경 적용
+    targeted: 타깃
+    selected: 선택
     errMacroSyntax: There was an error in your macro syntax. See the console (F12) for details.
     errNoInitiativeOutsideCombat: Can't roll initiative without an encounter in the combat tracker.
     warnStatusEffect: Effect data empty, can't apply this effect.

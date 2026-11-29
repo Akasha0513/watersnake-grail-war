@@ -51,26 +51,46 @@ export class ContextMenu2 {
      * Attach a ContextMenu instance to an HTML selector
      */
     bind() {
-      this.element.on(this.eventName, this.selector, event => {
+      // 캡처 단계(capture: true)에서 가로채 #chat-log 코어 채팅 우클릭 메뉴(수정/삭제)보다 먼저 실행한다.
+      // [data-grail-menu] 바깥 영역은 그대로 통과시켜 일반 채팅 컨텍스트 메뉴를 유지한다.
+      const root = this.element[0];
+      if (!root) return;
+      root.addEventListener(this.eventName, event => {
+        if (this.selector == ".message") return;
+        const matched = event.target?.closest?.(this.selector);
+        if (!matched) return;
+
         event.preventDefault();
         event.stopPropagation();
-        let parent = $(event.currentTarget),
-            menu = this.menu;
-  
-        if (this.selector == ".message") return;
-  
+        const parent = $(matched);
+        const menu = this.menu;
+
+        // 열려 있는 코어 채팅 컨텍스트 메뉴가 있으면 닫는다.
+        if (ui.context && ui.context !== this) {
+          ui.context.close?.();
+        }
+        document.querySelector("#context-menu")?.remove();
+
         // Remove existing context UI
         $('.context').removeClass("context");
-  
+
         // Close the current context
-        if ( $.contains(parent[0], menu[0]) ) this.close();
-  
+        if ( menu.length && $.contains(parent[0], menu[0]) ) this.close();
+
         // If the new target element is different
         else {
           this.render(parent);
           ui.context = this;
         }
-      })
+      }, true);
+
+      // 메뉴 바깥 클릭 시 닫기
+      document.addEventListener("mousedown", event => {
+        const menuEl = document.getElementById("context-menu2");
+        if (!menuEl) return;
+        if (menuEl.contains(event.target)) return;
+        this.close();
+      }, true);
     }
   
     /* -------------------------------------------- */
@@ -108,7 +128,9 @@ export class ContextMenu2 {
      * @param target
      */
     render(target) {
-      let html = $("#context-menu2").length ? $("#context-menu2") : $('<nav id="context-menu2" data-mod="1"></nav>');
+      // 다른 롤에서 다시 열 때 이전 항목이 누적되지 않도록 비우고 배율 초기화
+      let html = $("#context-menu2").length ? $("#context-menu2").empty() : $('<nav id="context-menu2" data-mod="1"></nav>');
+      html[0].dataset.mod = "1";
       let ol = $('<ol class="context-items"></ol>');
       html.append($(`<h2>${game.i18n.localize('ARCHMAGE.UI.applyChanges')}</h2>`));
       html.append(ol);

@@ -30,7 +30,85 @@ export class DamageApplicator {
     return targets;
   }
 
-  asDamage(roll, modifier = 1, targetType = 'selected') {
+  /**
+   * 성배전쟁 피해 정산 파이프라인: SP → 임시 체력(hp.temp) → HP(hp.value).
+   * - SP(sp.max > 0 && sp.value > 0) 우선 삭감 (ignoreSp=true 시 건너뜀: 화상·출혈·기회공격 등).
+   * - SP가 0 이하로 파괴되면 최대 HP 10%(일반 마스터·NPC는 5%) 추가 피해 후 SP 최대치 회복.
+   * - SP 초과분 + 파괴 추가 피해는 임시 체력에서 먼저 차감하고, 남은 분량을 HP에서 차감.
+   */
+  static computeDamage(actor, amount, { ignoreSp = false } = {}) {
+    const dmg = Math.max(0, Number(amount) || 0);
+    const attrs = actor?.system?.attributes ?? {};
+    const spVal = Number(attrs.sp?.value) || 0;
+    const spMax = Number(attrs.sp?.max) || 0;
+    const hpTemp = Number(attrs.hp?.temp) || 0;
+    const hpVal = Number(attrs.hp?.value) || 0;
+    const hpMax = Number(attrs.hp?.max) || 0;
+
+    if (dmg <= 0) {
+      return {
+        updates: {},
+        spUsed: 0, spBroken: false, breakBonus: 0,
+        tempUsed: 0, hpDamage: 0,
+        nextSp: spVal, nextTemp: hpTemp, nextHp: hpVal
+      };
+    }
+
+    let spUsed = 0;
+    let spBroken = false;
+    let breakBonus = 0;
+    let nextSp = spVal;
+    let postSpDmg = dmg;
+
+    if (!ignoreSp && spMax > 0 && spVal > 0) {
+      spUsed = Math.min(spVal, dmg);
+      const spAfter = spVal - spUsed;
+      const overflow = dmg - spUsed;
+      if (spAfter <= 0) {
+        spBroken = true;
+        const isServantLike = actor.type === 'character'
+          || ['three', 'sorcery'].includes(actor.system?.details?.masterAsServant?.value);
+        breakBonus = hpMax > 0 ? Math.floor(hpMax * (isServantLike ? 0.1 : 0.05)) : 0;
+        nextSp = spMax;
+        postSpDmg = overflow + breakBonus;
+      } else {
+        nextSp = spAfter;
+        postSpDmg = 0;
+      }
+    }
+
+    const curTemp = Math.max(0, hpTemp);
+    const tempUsed = Math.min(curTemp, postSpDmg);
+    const nextTemp = curTemp - tempUsed;
+    const hpDamage = postSpDmg - tempUsed;
+    const nextHp = hpVal - hpDamage;
+
+    const updates = {};
+    if (nextSp !== spVal) updates["system.attributes.sp.value"] = nextSp;
+    if (nextTemp !== hpTemp) updates["system.attributes.hp.temp"] = nextTemp;
+    if (nextHp !== hpVal) updates["system.attributes.hp.value"] = nextHp;
+
+    return {
+      updates,
+      spUsed, spBroken, breakBonus,
+      tempUsed, hpDamage,
+      nextSp, nextTemp, nextHp
+    };
+  }
+
+  static async applyDamageToActor(actor, amount, { ignoreSp = false } = {}) {
+    if (!actor) return null;
+    const plan = DamageApplicator.computeDamage(actor, amount, { ignoreSp });
+    if (Object.keys(plan.updates).length > 0) {
+      await actor.update(plan.updates, { grailDamage: plan });
+    } else if (plan.spBroken) {
+      // SP가 가득 찬 상태에서 딱 파괴되고 추가 피해 0인 드문 케이스에도 스크롤 텍스트 알림
+      actor._showScrollingText?.(0, "SP 파괴! (회복)", { anchor: CONST.TEXT_ANCHOR_POINTS.TOP, fill: 0xf0c24b });
+    }
+    return plan;
+  }
+
+  asDamage(roll, modifier = 1, targetType = 'selected', { ignoreSp = false } = {}) {
     let toApply = this.getRollValue(roll);
 
     if (game.settings.get('watersnake-grail-war', 'roundUpDamageApplication')) {
@@ -41,13 +119,11 @@ export class DamageApplicator {
     }
 
     const targets = this.getTargets(targetType);
-    // Apply damage if user is a GM.
+    // Apply damage if user is a GM or controls the selected token.
     if (game.user.isGM || targetType === 'selected') {
       targets.forEach(token => {
-        let actorData = foundry.utils.duplicate(token.actor);
-        token.actor.update({
-          "system.attributes.hp.value": actorData.system.attributes.hp.value - toApply,
-        });
+        if (!token.actor) return;
+        DamageApplicator.applyDamageToActor(token.actor, toApply, { ignoreSp });
       });
     }
     // Otherwise, emit a socket so that a GM user can apply it.
@@ -58,8 +134,13 @@ export class DamageApplicator {
         attr: 'system.attributes.hp.value',
         operation: 'damage',
         value: toApply,
+        ignoreSp,
       });
     }
+  }
+
+  asDamageIgnoreSp(roll, modifier = 1, targetType = 'selected') {
+    return this.asDamage(roll, modifier, targetType, { ignoreSp: true });
   }
 
   asHealing(roll, modifier = 1, targetType = 'selected') {
