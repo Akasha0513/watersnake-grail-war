@@ -35,7 +35,7 @@
 import { localize } from '@/methods/Helpers';
 export default {
   name: 'CharFeatures',
-  props: ['actor', 'group', 'forType'],
+  props: ['actor', 'group', 'forType', 'isOpposite'],
   setup() {
     return { localize };
   },
@@ -59,13 +59,13 @@ export default {
   computed: {
     visibleCategories() {
       const grp = this.group || 'powers';
-      // forType가 지정되면 그 타입의 카테고리를 렌더(상대 powers 탭용).
+      // forType가 지정되면 그 타입의 카테고리를 렌더(스킬/체계 메인 전환 및 보조 탭 공용).
       const type = this.forType || this.actor.type;
-      const isOpposite = this.forType && this.forType !== this.actor.type;
+      const isOpp = this.isOpposite ?? Boolean(this.forType && this.forType !== this.actor.type);
       return this.categories.filter(c => {
         if (c.group !== grp || !c.types.includes(type)) return false;
-        // 기타 기능(etc)은 본인 타입 탭(앞쪽)에만 표시 — 상대 탭에선 제외
-        if (isOpposite && c.key === 'etc') return false;
+        // 기타 기능(etc)은 메인 탭(앞쪽)에만 표시 — 보조 탭에선 제외
+        if (isOpp && c.key === 'etc') return false;
         return true;
       });
     }

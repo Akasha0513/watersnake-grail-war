@@ -41,13 +41,13 @@
             <Tab group="primary" :tab="tabs.primary.details">
               <CharDetails :actor="actor" :owner="context.owner" :tab="tabs.primary.details" :flags="flags"/>
             </Tab>
-            <!-- Powers tab (마스터/서번트) -->
+            <!-- Powers tab (메인: 스킬 또는 체계) -->
             <Tab group="primary" :tab="tabs.primary.powers">
-              <CharFeatures :actor="actor"/>
+              <CharFeatures :actor="actor" :forType="mainPowersType" :isOpposite="false"/>
             </Tab>
-            <!-- 상대 타입 powers 탭 (설정 토글 시 표시) -->
+            <!-- 보조 powers 탭 (설정 토글 시 표시) -->
             <Tab group="primary" :tab="tabs.primary.oppositePowers">
-              <CharFeatures :actor="actor" :forType="oppositeType"/>
+              <CharFeatures :actor="actor" :forType="oppositeType" :isOpposite="true"/>
             </Tab>
             <!-- Inventory tab (소지품) -->
             <Tab group="primary" :tab="tabs.primary.inventory">
@@ -116,6 +116,12 @@ export default {
     }
   },
   data() {
+    const savedMain = this.actor.flags?.['watersnake-grail-war']?.mainPowersTab;
+    const isSkillMain = savedMain === 'skill'
+      ? true
+      : savedMain === 'system'
+        ? false
+        : this.actor.type === 'character';
     return {
       actorData: {},
       tabs: {
@@ -128,13 +134,13 @@ export default {
           },
           powers: {
             key: 'powers',
-            label: this.actor.type !== 'character' ? '체계' : '스킬',
+            label: isSkillMain ? '스킬' : '체계',
             active: true,
             componentClass: markRaw(CharFeatures)
           },
           oppositePowers: {
             key: 'oppositePowers',
-            label: this.actor.type !== 'character' ? '스킬' : '체계',
+            label: isSkillMain ? '체계' : '스킬',
             active: false,
             componentClass: markRaw(CharFeatures),
             hidden: !this.actor.flags?.['watersnake-grail-war']?.showOppositeTab
@@ -193,9 +199,19 @@ export default {
     nightmode() {
       return game.settings.get("watersnake-grail-war", "nightmode") ? 'nightmode' : '';
     },
-    // 상대 powers 탭에 렌더할 타입(마스터↔서번트)
+    // 메인 기능 탭 모드('skill' | 'system'). 미지정 시 서번트=skill, 마스터/NPC=system.
+    mainPowersMode() {
+      const saved = this.actor.flags?.['watersnake-grail-war']?.mainPowersTab;
+      if (saved === 'skill' || saved === 'system') return saved;
+      return this.actor.type === 'character' ? 'skill' : 'system';
+    },
+    // 메인 powers 탭에 렌더할 타입(skill→character / system→master)
+    mainPowersType() {
+      return this.mainPowersMode === 'skill' ? 'character' : 'master';
+    },
+    // 보조 powers 탭에 렌더할 타입(메인의 반대)
     oppositeType() {
-      return this.actor.type !== 'character' ? 'character' : 'master';
+      return this.mainPowersMode === 'skill' ? 'master' : 'character';
     },
     flags() {
       let flags = this.actor.flags ? this.actor.flags['watersnake-grail-war'] : {};
@@ -218,11 +234,18 @@ export default {
     }
   },
   watch: {
-    // 시트 설정의 탭 표시 토글(체계/스킬·설정 탭)을 재열기 없이 즉시 반영.
+    // 시트 설정의 메인 탭(스킬/체계)·보조 탭·설정 탭 토글을 재열기 없이 즉시 반영.
     'actor.flags.watersnake-grail-war': {
       deep: true,
       handler(flags) {
         const primary = this.tabs.primary;
+        const isSkillMain = flags?.mainPowersTab === 'skill'
+          ? true
+          : flags?.mainPowersTab === 'system'
+            ? false
+            : this.actor.type === 'character';
+        primary.powers.label = isSkillMain ? '스킬' : '체계';
+        primary.oppositePowers.label = isSkillMain ? '체계' : '스킬';
         primary.oppositePowers.hidden = !flags?.showOppositeTab;
         primary.settings.hidden = (flags?.hideSettingsTab === true && !game.user.isGM);
         // 활성 탭이 방금 숨겨졌으면 기본 탭(powers)으로 폴백.

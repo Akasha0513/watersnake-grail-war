@@ -64,9 +64,17 @@
           <strong class="unit-subtitle">정방 자동 계산</strong>
           <input type="checkbox" name="system.attributes.md.automatic" v-model="actor.system.attributes.md.automatic"/>
         </div>
-        <!-- 상대 타입 탭 표시 (마스터=스킬 / 서번트=체계). 켜면 상대 powers 탭이 추가됨 -->
+        <!-- 메인 기능 탭 (전 타입 공통: 스킬/체계 메인 전환) -->
+        <div class="sub-unit sub-unit--main-powers-tab flexrow">
+          <strong class="unit-subtitle">메인 탭</strong>
+          <select name="flags.watersnake-grail-war.mainPowersTab" v-model="mainPowersTabFlag.value">
+            <option value="skill">스킬</option>
+            <option value="system">체계</option>
+          </select>
+        </div>
+        <!-- 보조 탭 표시 (메인의 반대쪽). 켜면 보조 powers 탭이 추가됨 -->
         <div class="sub-unit sub-unit--opposite-tab flexrow">
-          <strong class="unit-subtitle">{{ actor.type !== 'character' ? '스킬 탭 표시' : '체계 탭 표시' }}</strong>
+          <strong class="unit-subtitle">{{ mainPowersTabFlag.value === 'skill' ? '체계 탭 표시' : '스킬 탭 표시' }}</strong>
           <input type="checkbox" name="flags.watersnake-grail-war.showOppositeTab" v-model="oppositeTabFlag.value"/>
         </div>
         <!-- 임시 HP/MP 표시 토글 -->
@@ -174,6 +182,14 @@ export default {
   computed: {
     classes() {
       return `section section--settings flexcol`;
+    },
+    // 메인 기능 탭 플래그('skill' | 'system'). 미지정 시 서번트=skill, 마스터/NPC=system.
+    mainPowersTabFlag() {
+      const saved = this.actor.flags?.['watersnake-grail-war']?.mainPowersTab;
+      const val = (saved === 'skill' || saved === 'system')
+        ? saved
+        : (this.actor.type === 'character' ? 'skill' : 'system');
+      return { value: val };
     },
     // 상대 타입 탭 표시 플래그(표시는 computed, 저장은 name 기반 submitOnChange).
     oppositeTabFlag() {
