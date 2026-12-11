@@ -16,7 +16,7 @@ import { DiceArchmage } from './actor/dice.js';
 import { preloadHandlebarsTemplates } from "./setup/templates.js";
 import { ActorHelpersV2 } from './actor/helpers/actor-helpers-v2.js';
 import { TokenArchmage } from './actor/token.js';
-import {combatRound, combatStart, combatTurn, preDeleteCombat, postCurrentRound, postEscalationNotice} from "./hooks/combat.mjs";
+import {combatRound, combatStart, combatTurn, onStartRound, preDeleteCombat, postCurrentRound, postEscalationNotice} from "./hooks/combat.mjs";
 import { ArchmageActiveEffectSheetV2 } from './active-effects/effect-sheet-v2.js';
 
 Hooks.once('init', async function() {
@@ -101,6 +101,12 @@ Hooks.once('init', async function() {
   class CombatGrail extends CONFIG.Combat.documentClass {
     rollAll(options = {}) { return super.rollAll({ ...options, grailBulk: true }); }
     rollNPC(options = {}) { return super.rollNPC({ ...options, grailBulk: true }); }
+
+    /** @inheritDoc */
+    async _onStartRound(context) {
+      await super._onStartRound(context);
+      await onStartRound(this, context);
+    }
 
     async rollInitiative(ids, { formula = null, updateTurn = true, messageOptions = {}, grailBulk = false } = {}) {
       ids = typeof ids === "string" ? [ids] : ids;

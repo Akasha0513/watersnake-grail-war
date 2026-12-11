@@ -1,9 +1,5 @@
 export async function combatStart(updateData) {
-    // 라운드 시작 알림을 먼저 출력 — combatStart는 combatTurnChange(모듈 턴 알림)보다 먼저 발생하므로
-    // 여기서 메시지를 먼저 만들면 턴 알림보다 앞선다. 이 시점엔 combat.current.round가 아직 1로
-    // 갱신되기 전이라 라운드1과 Foundry 라운드 1 기준 진영별 고조를 명시적으로 전달한다.
-    await handleRoundNotice(updateData, { round: 1, escalation: game.holygrailwar?.ArchmageUtility?.getEscalationPair(updateData, 1), cycle: 1 });
-
+    // 라운드·순환 알림은 CombatGrail._onStartRound에서 처리(활성 GM 1명·combatTurnChange 이전 await 보장).
     // Ensure the start-of-turn hook fires for the first combatant, combatTurn doesn't fire here
     const firstCombatant = updateData.turns[0];
     if (firstCombatant) {
@@ -116,14 +112,25 @@ export async function combatTurn(combat, context, options) {
     // 카드가 반복 출력되던 노이즈를 없애기 위함.
 }
 
-export async function combatRound(combat, context, options) {
-    await combatTurn(combat, context, options);
-    // context.round = 새 Foundry 라운드. (combat.current.round는 이 훅 시점에 아직 이전 값이라 사용 금지 —
-    //  그대로 쓰면 자작룰 라운드가 한 사이클씩 밀림.) 라운드를 직접 넘겨 진영별 고조를 계산.
-    const fr = Number(context?.round) || 0;
+/**
+ * Combat._onStartRound(context)에서 호출.
+ * Foundry v13 코어가 활성 GM 1명에게만 실행하며 combatTurnChange 훅보다 먼저 await하므로,
+ * 플레이어가 HUD/트래커의 "턴 종료"로 라운드를 넘겨도 항상 출력되고 턴 알림("OOO의 턴")보다 앞선다.
+ */
+export async function onStartRound(combat, context) {
+    if (context?.skipped) return;
+    const fr = Number(context?.round) || Number(combat?.round) || 0;
     if (fr < 1) return;
     const Util = game.holygrailwar?.ArchmageUtility;
-    await handleRoundNotice(combat, { round: Math.floor((fr - 1) / 3) + 1, escalation: Util?.getEscalationPair(combat, fr), cycle: fr });
+    await handleRoundNotice(combat, {
+        round: Math.floor((fr - 1) / 3) + 1,
+        escalation: Util?.getEscalationPair(combat, fr),
+        cycle: fr
+    });
+}
+
+export async function combatRound(combat, context, options) {
+    await combatTurn(combat, context, options);
 }
 
 export async function preDeleteCombat(combat, context, options) {
